@@ -1,0 +1,14 @@
+webrtc:
+  listen: :8555  # WebRTC UDP port
+  candidates:
+    - 96.237.100.238:8555  # Get this from whatismyip.com
+  ice_servers:
+    - urls: [stun:stun.l.google.com:19302]
+
+api:
+  listen: :1984  # HTTP API port
+  origin: "*"
+
+streams:
+  your_camera:
+    - exec:ffmpeg -re -stream_loop -1 -i ./5MP_h264.mp4 -c copy -f rtsp {output}
