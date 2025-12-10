@@ -1,0 +1,29 @@
+{
+  "name": "webrtc-whep-bridge",
+  "version": "1.0.0",
+  "description": "Bridge between WebRTC signaling server and WHEP server",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "nodemon index.js"
+  },
+  "keywords": [
+    "webrtc",
+    "whep",
+    "signaling",
+    "bridge",
+    "media"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.14.2",
+    "node-fetch": "^2.7.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  },
+  "engines": {
+    "node": ">=14.0.0"
+  }
+}

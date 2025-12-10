@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebRTC Media Channel Bitrate Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 900px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .status {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        .connected { background-color: #d4edda; }
+        .disconnected { background-color: #f8d7da; }
+        .stats {
+            background-color: #e9ecef;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-family: monospace;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+        }
+        #log {
+            background-color: #f8f9fa;
+            border: 1px solid #dee2e6;
+            padding: 10px;
+            margin: 10px 0;
+            max-height: 150px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+        .server-config {
+            background-color: #e7f3ff;
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 5px;
+        }
+        input {
+            padding: 5px;
+            margin: 0 5px;
+        }
+        video {
+            width: 640px;
+            height: 480px;
+            background-color: #000;
+            border: 2px solid #333;
+        }
+    </style>
+</head>
+<body>
+    <h1>WebRTC Media Channel Bitrate Test</h1>
+    
+    <div class="server-config">
+        <label>Server Address: 
+            <input type="text" id="serverAddress" placeholder="auto-detect">
+        </label>
+        <label>Port: 
+            <input type="number" id="serverPort" value="8081" style="width: 80px;">
+        </label>
+        <button onclick="autoDetect()">Auto-Detect</button>
+    </div>
+    
+    <div id="status" class="status disconnected">Disconnected</div>
+    
+    <button id="connectBtn">Connect</button>
+    <button id="disconnectBtn" disabled>Disconnect</button>
+    
+    <div>
+        <video id="remoteVideo" autoplay playsinline muted></video>
+    </div>
+
+    <div class="stats">
+        <div>Bitrate: <span id="bitrate">0</span> Mbps</div>
+        <div>FPS: <span id="fps">0</span></div>
+        <div>Total Received: <span id="totalBytes">0</span> MB</div>
+        <div>Packets Received: <span id="packets">0</span></div>
+        <div>Packet Loss: <span id="loss">0</span>%</div>
+        <div>Video State: <span id="videoState">No video</span></div>
+    </div>
+
+    <div id="log"></div>
+
+    <script>
+        let ws = null;
+        let pc = null;
+        let statsInterval = null;
+        let pendingCandidates = [];
+
+        const statusDiv = document.getElementById('status');
+        const connectBtn = document.getElementById('connectBtn');
+        const disconnectBtn = document.getElementById('disconnectBtn');
+        const logDiv = document.getElementById('log');
+        const serverAddressInput = document.getElementById('serverAddress');
+        const serverPortInput = document.getElementById('serverPort');
+        const remoteVideo = document.getElementById('remoteVideo');
+
+        window.onload = () => {
+            autoDetect();
+        };
+
+        function autoDetect() {
+            serverAddressInput.value = window.location.hostname || 'localhost';
+            log('Auto-detected server: ' + serverAddressInput.value);
+        }
+
+        function log(message) {
+            const timestamp = new Date().toLocaleTimeString();
+            const entry = document.createElement('div');
+            entry.textContent = `[${timestamp}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+            console.log(message);
+        }
+
+        function updateStatus(message, connected) {
+            statusDiv.textContent = message;
+            statusDiv.className = connected ? 'status connected' : 'status disconnected';
+            log(`Status: ${message}`);
+        }
+
+        async function updateStats() {
+            const bitrateSpan = document.getElementById('bitrate');
+            const fpsSpan = document.getElementById('fps');
+            const totalBytesSpan = document.getElementById('totalBytes');
+            const packetsSpan = document.getElementById('packets');
+            const lossSpan = document.getElementById('loss');
+            const videoStateSpan = document.getElementById('videoState');
+
+            if (!statsInterval) {
+                let lastBytes = 0;
+                let lastTime = Date.now();
+                let lastPackets = 0;
+
+                statsInterval = setInterval(async () => {
+                    if (!pc) return;
+
+                    try {
+                        const stats = await pc.getStats();
+                        let currentBytes = 0;
+                        let currentPackets = 0;
+                        let packetsLost = 0;
+                        let framesDecoded = 0;
+                        let framesReceived = 0;
+
+                        stats.forEach(report => {
+                            if (report.type === 'inbound-rtp' && report.kind === 'video') {
+                                currentBytes = report.bytesReceived || 0;
+                                currentPackets = report.packetsReceived || 0;
+                                packetsLost = report.packetsLost || 0;
+                                framesDecoded = report.framesDecoded || 0;
+                                framesReceived = report.framesReceived || 0;
+                                
+                                log(`Stats: bytes=${currentBytes}, packets=${currentPackets}, framesDecoded=${framesDecoded}, framesReceived=${framesReceived}`);
+                            }
+                        });
+
+                        const now = Date.now();
+                        const elapsed = (now - lastTime) / 1000;
+                        const bytesDiff = currentBytes - lastBytes;
+                        const packetsDiff = currentPackets - lastPackets;
+                        const bitrateMbps = (bytesDiff * 8) / elapsed / 1000000;
+                        const fps = packetsDiff / elapsed;
+
+                        bitrateSpan.textContent = bitrateMbps.toFixed(2);
+                        fpsSpan.textContent = fps.toFixed(1);
+                        totalBytesSpan.textContent = (currentBytes / 1024 / 1024).toFixed(2);
+                        packetsSpan.textContent = currentPackets;
+                        
+                        const totalExpected = currentPackets + packetsLost;
+                        const lossPercent = totalExpected > 0 ? (packetsLost / totalExpected * 100) : 0;
+                        lossSpan.textContent = lossPercent.toFixed(2);
+
+                        videoStateSpan.textContent = `Decoded: ${framesDecoded}, Received: ${framesReceived}`;
+
+                        lastBytes = currentBytes;
+                        lastTime = now;
+                        lastPackets = currentPackets;
+                    } catch (error) {
+                        console.error('Error getting stats:', error);
+                    }
+                }, 1000);
+            }
+        }
+
+        async function connect() {
+            let serverAddress = serverAddressInput.value.trim();
+            if (!serverAddress) {
+                serverAddress = window.location.hostname || 'localhost';
+            }
+            
+            const serverPort = serverPortInput.value;
+            const wsUrl = `ws://${serverAddress}:${serverPort}`;
+            
+            log(`Connecting to: ${wsUrl}`);
+            ws = new WebSocket(wsUrl);
+
+            ws.onopen = async () => {
+                log('Connected to signaling server');
+                updateStatus('Connected to signaling', false);
+                
+                // Register as client
+                ws.send(JSON.stringify({ type: 'register-client' }));
+                log('Registered as client');
+                
+                // Create peer connection
+                pc = new RTCPeerConnection({
+                    iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+                });
+                log('Created RTCPeerConnection');
+                
+                // Add transceivers to receive media
+                pc.addTransceiver('video', { direction: 'recvonly' });
+                pc.addTransceiver('audio', { direction: 'recvonly' });
+                log('Added video and audio transceivers (recvonly)');
+                
+                // Handle connection state changes
+                pc.oniceconnectionstatechange = () => {
+                    log(`ICE connection state: ${pc.iceConnectionState}`);
+                    if (pc.iceConnectionState === 'connected') {
+                        updateStatus('Connected - Receiving media', true);
+                    } else if (pc.iceConnectionState === 'failed') {
+                        updateStatus('Connection failed', false);
+                    }
+                };
+                
+                pc.onconnectionstatechange = () => {
+                    log(`Connection state: ${pc.connectionState}`);
+                };
+                
+                // Handle incoming tracks
+                pc.ontrack = (event) => {
+                    log(`Received ${event.track.kind} track (id: ${event.track.id})`);
+                    log(`Track readyState: ${event.track.readyState}`);
+                    
+                    if (event.streams && event.streams[0]) {
+                        remoteVideo.srcObject = event.streams[0];
+                        log('Set video srcObject to stream');
+                        
+                        // Try to play
+                        remoteVideo.play()
+                            .then(() => {
+                                log('Video playing');
+                                updateStatus('Playing video', true);
+                                updateStats();
+                            })
+                            .catch(e => {
+                                log(`Play error: ${e.message}`);
+                                updateStatus('Play error - click video to play', false);
+                            });
+                    }
+                };
+                
+                // Handle ICE candidates
+                pc.onicecandidate = (event) => {
+                    if (event.candidate) {
+                        log(`Sending ICE candidate`);
+                        ws.send(JSON.stringify({
+                            type: 'ice-candidate',
+                            candidate: event.candidate
+                        }));
+                    } else {
+                        log('ICE gathering complete');
+                    }
+                };
+                
+                // Create and send offer
+                log('Creating offer...');
+const offer = await pc.createOffer();
+await pc.setLocalDescription(offer);
+log('Set local description (offer)');
+
+// ADD THIS LOGGING:
+console.log('=== LOCAL SDP OFFER ===');
+console.log(pc.localDescription.sdp);
+console.log('=== END ===');
+
+log('Sending offer to server...');
+ws.send(JSON.stringify({
+    type: 'offer',
+    sdp: pc.localDescription.sdp
+}));
+                
+                connectBtn.disabled = true;
+                disconnectBtn.disabled = false;
+            };
+            
+            ws.onmessage = async (event) => {
+                const data = JSON.parse(event.data);
+                log(`Received: ${data.type}`);
+                
+                if (data.type === 'answer') {
+                    log('Setting remote description (answer)...');
+                    await pc.setRemoteDescription({
+                        type: 'answer',
+                        sdp: data.sdp
+                    });
+                    log('Set remote description');
+                    updateStatus('Negotiation complete', false);
+                } else if (data.type === 'ice-candidate') {
+                    if (data.candidate) {
+                        await pc.addIceCandidate(data.candidate);
+                        log('Added ICE candidate from server');
+                    }
+                } else if (data.type === 'error') {
+                    log(`Server error: ${data.message}`);
+                    updateStatus('Error: ' + data.message, false);
+                }
+            };
+            
+            ws.onerror = (error) => {
+                log('WebSocket error');
+                console.error('WebSocket error:', error);
+                updateStatus('Connection error', false);
+            };
+            
+            ws.onclose = () => {
+                log('WebSocket disconnected');
+                updateStatus('Disconnected', false);
+                cleanup();
+            };
+        }
+
+        function disconnect() {
+            log('Disconnecting...');
+            cleanup();
+            connectBtn.disabled = false;
+            disconnectBtn.disabled = true;
+        }
+
+        function cleanup() {
+            if (statsInterval) {
+                clearInterval(statsInterval);
+                statsInterval = null;
+            }
+            if (remoteVideo.srcObject) {
+                remoteVideo.srcObject.getTracks().forEach(track => track.stop());
+                remoteVideo.srcObject = null;
+            }
+            if (pc) {
+                pc.close();
+                pc = null;
+            }
+            if (ws) {
+                ws.close();
+                ws = null;
+            }
+            pendingCandidates = [];
+        }
+
+        connectBtn.onclick = connect;
+        disconnectBtn.onclick = disconnect;
+
+        window.onbeforeunload = cleanup;
+    </script>
+</body>
+</html>

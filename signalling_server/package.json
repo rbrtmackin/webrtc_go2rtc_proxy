@@ -1,0 +1,12 @@
+{
+  "name": "webrtc-datachannel-test",
+  "version": "1.0.0",
+  "description": "WebRTC DataChannel bitrate testing",
+  "main": "signaling-server.js",
+  "scripts": {
+    "start": "node signalling-server.js"
+  },
+  "dependencies": {
+    "ws": "^8.14.2"
+  }
+}
