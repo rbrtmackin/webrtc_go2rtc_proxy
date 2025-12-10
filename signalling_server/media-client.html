@@ -223,14 +223,16 @@
                 log('Added video and audio transceivers (recvonly)');
                 
                 // Handle connection state changes
-                pc.oniceconnectionstatechange = () => {
-                    log(`ICE connection state: ${pc.iceConnectionState}`);
-                    if (pc.iceConnectionState === 'connected') {
-                        updateStatus('Connected - Receiving media', true);
-                    } else if (pc.iceConnectionState === 'failed') {
-                        updateStatus('Connection failed', false);
-                    }
-                };
+pc.oniceconnectionstatechange = () => {
+    log(`ICE connection state: ${pc.iceConnectionState}`);
+    if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        updateStatus('Connected - Receiving media', true);
+    } else if (pc.iceConnectionState === 'failed') {
+        updateStatus('Connection failed', false);
+    } else if (pc.iceConnectionState === 'disconnected') {
+        updateStatus('Disconnected', false);
+    }
+};
                 
                 pc.onconnectionstatechange = () => {
                     log(`Connection state: ${pc.connectionState}`);
@@ -293,28 +295,41 @@ ws.send(JSON.stringify({
                 disconnectBtn.disabled = false;
             };
             
-            ws.onmessage = async (event) => {
-                const data = JSON.parse(event.data);
-                log(`Received: ${data.type}`);
-                
-                if (data.type === 'answer') {
-                    log('Setting remote description (answer)...');
-                    await pc.setRemoteDescription({
-                        type: 'answer',
-                        sdp: data.sdp
-                    });
-                    log('Set remote description');
-                    updateStatus('Negotiation complete', false);
-                } else if (data.type === 'ice-candidate') {
-                    if (data.candidate) {
-                        await pc.addIceCandidate(data.candidate);
-                        log('Added ICE candidate from server');
-                    }
-                } else if (data.type === 'error') {
-                    log(`Server error: ${data.message}`);
-                    updateStatus('Error: ' + data.message, false);
-                }
-            };
+ws.onmessage = async (event) => {
+    try {
+        // Handle both text and Blob messages
+        let messageText;
+        if (event.data instanceof Blob) {
+            messageText = await event.data.text();
+        } else {
+            messageText = event.data;
+        }
+        
+        const data = JSON.parse(messageText);
+        log(`Received: ${data.type}`);
+        
+        if (data.type === 'answer') {
+            log('Setting remote description (answer)...');
+            await pc.setRemoteDescription({
+                type: 'answer',
+                sdp: data.sdp
+            });
+            log('Set remote description');
+            updateStatus('Negotiation complete', false);
+        } else if (data.type === 'ice-candidate') {
+            if (data.candidate) {
+                await pc.addIceCandidate(data.candidate);
+                log('Added ICE candidate from server');
+            }
+        } else if (data.type === 'error') {
+            log(`Server error: ${data.message}`);
+            updateStatus('Error: ' + data.message, false);
+        }
+    } catch (error) {
+        log(`Error handling message: ${error.message}`);
+        console.error('Message handling error:', error);
+    }
+};
             
             ws.onerror = (error) => {
                 log('WebSocket error');

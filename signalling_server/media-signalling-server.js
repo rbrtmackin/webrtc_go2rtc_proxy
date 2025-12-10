@@ -28,40 +28,46 @@ let webClients = new Set();
 wss.on('connection', (ws) => {
     console.log('Client connected');
 
-    ws.on('message', (message) => {
-        try {
-            const data = JSON.parse(message);
-            console.log('Received:', data.type);
+ws.on('message', (message) => {
+    try {
+        const data = JSON.parse(message);
+        console.log('Received:', data.type, 'from:', ws.isServer ? 'media-server' : 'web-client');
 
-            if (data.type === 'register-server') {
-                serverClient = ws;
-                ws.isServer = true;
-                console.log('Media server registered');
-            } else if (data.type === 'register-client') {
-                webClients.add(ws);
-                ws.isServer = false;
-                console.log('Web client registered');
-                
-                if (serverClient) {
-                    serverClient.send(JSON.stringify({ type: 'client-ready' }));
+        if (data.type === 'register-server') {
+            serverClient = ws;
+            ws.isServer = true;
+            console.log('Media server registered');
+        } else if (data.type === 'register-client') {
+            webClients.add(ws);
+            ws.isServer = false;
+            console.log('Web client registered');
+            
+            if (serverClient) {
+                serverClient.send(JSON.stringify({ type: 'client-ready' }));
+            }
+        } else {
+            // Forward messages between server and clients
+            if (ws.isServer && webClients.size > 0) {
+                console.log('Forwarding message from media-server to', webClients.size, 'clients');
+                webClients.forEach(client => {
+                    if (client.readyState === WebSocket.OPEN) {
+                        console.log('Sending to web client:', data.type);  // ADD THIS
+                        client.send(message);
+                    }
+                });
+            } else if (!ws.isServer && serverClient) {
+                console.log('Forwarding message from web-client to media-server');
+                if (serverClient.readyState === WebSocket.OPEN) {
+                    serverClient.send(message);
                 }
             } else {
-                if (ws.isServer && webClients.size > 0) {
-                    webClients.forEach(client => {
-                        if (client.readyState === WebSocket.OPEN) {
-                            client.send(message);
-                        }
-                    });
-                } else if (!ws.isServer && serverClient) {
-                    if (serverClient.readyState === WebSocket.OPEN) {
-                        serverClient.send(message);
-                    }
-                }
+                console.log('Cannot forward - no destination available');  // ADD THIS
             }
-        } catch (error) {
-            console.error('Error handling message:', error);
         }
-    });
+    } catch (error) {
+        console.error('Error handling message:', error);
+    }
+});
 
     ws.on('close', () => {
         if (ws.isServer) {

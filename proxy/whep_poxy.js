@@ -74,7 +74,7 @@ class WebRTCWhepBridge {
         const response = await fetch(this.whepUrl, {
             method: 'POST',
             headers: {
-                'Content-Type': 'text/plain; charset=utf-8'  // Changed for legacy API
+                'Content-Type': 'text/plain; charset=utf-8'
             },
             body: message.sdp
         });
@@ -86,7 +86,10 @@ class WebRTCWhepBridge {
 
         const answerSdp = await response.text();
 
+        // ADD THESE LOGGING LINES:
         console.log('Received answer from go2rtc');
+        console.log('Answer SDP length:', answerSdp.length);
+        console.log('Answer SDP preview:', answerSdp.substring(0, 150));
         console.log('Forwarding answer to web client...');
 
         this.sendSignalingMessage({
@@ -94,7 +97,7 @@ class WebRTCWhepBridge {
             sdp: answerSdp
         });
 
-        console.log('✓ Successfully connected client to go2rtc');
+        console.log('✓ Successfully sent answer to web client');
 
     } catch (error) {
         console.error('Error handling offer from client:', error);
